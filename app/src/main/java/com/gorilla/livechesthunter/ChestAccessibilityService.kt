@@ -45,12 +45,13 @@ class ChestAccessibilityService : AccessibilityService() {
     private var modalSeenThisLive = false
     private var chestFlowFinished = false
     private var modalDismissedThisLive = false
+    private var postRewardStayUntil = 0L
 
-    private val liveDwellMs = 25_000L
+    private val liveDwellMs = 10_000L
     private val badgeRetryMs = 8_000L
-    private val badgeGiveUpMs = 25_000L
+    private val badgeGiveUpMs = 10_000L
     private val modalMaxWaitMs = 150_000L
-    private val modalSettleMs = 8_000L
+    private val modalSettleMs = 4_000L
     private val actionCooldownMs = 1_200L
     private val globalTapCooldownMs = 6_000L
     private val executor = Executor { command -> handler.post(command) }
@@ -162,6 +163,13 @@ class ChestAccessibilityService : AccessibilityService() {
             chestFlowFinished = true
         }
 
+        // After claiming and dismissing the chest, remain on this LIVE for five
+        // more seconds before moving to the next stream.
+        if (postRewardStayUntil > now) return
+        if (postRewardStayUntil != 0L && now >= postRewardStayUntil) {
+            postRewardStayUntil = 0L
+        }
+
         if (badgeVisible) {
             markChestDetected()
             lastChestSeenAt = now
@@ -213,6 +221,7 @@ class ChestAccessibilityService : AccessibilityService() {
             if (!clickAccessibleDismissButton()) performGlobalAction(GLOBAL_ACTION_BACK)
             chestFlowFinished = true
             modalDismissedThisLive = true
+            postRewardStayUntil = now + 5_000L
             lastActionAt = now
             return
         }
@@ -483,6 +492,7 @@ class ChestAccessibilityService : AccessibilityService() {
         modalSeenThisLive = false
         chestFlowFinished = false
         modalDismissedThisLive = false
+        postRewardStayUntil = 0L
     }
 
     companion object {
