@@ -209,7 +209,7 @@ class ChestAccessibilityService : AccessibilityService() {
         if (firstModalSeenAt == 0L) firstModalSeenAt = now
 
         // Dismiss the chest overlay after the reward animation has finished.
-        if (modalTapUsed && now - lastOpenTapAt >= modalSettleMs) {
+        if (modalTapUsed && !chestFlowFinished && now - lastOpenTapAt >= modalSettleMs) {
             if (!clickAccessibleDismissButton()) performGlobalAction(GLOBAL_ACTION_BACK)
             chestFlowFinished = true
             modalDismissedThisLive = true
