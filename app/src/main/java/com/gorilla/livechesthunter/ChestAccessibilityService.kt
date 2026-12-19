@@ -163,7 +163,7 @@ class ChestAccessibilityService : AccessibilityService() {
             chestFlowFinished = true
         }
 
-        // After claiming and dismissing the chest, remain on this LIVE for five
+        // After claiming and dismissing the chest, remain on this LIVE for thirty
         // more seconds before moving to the next stream.
         if (postRewardStayUntil > now) return
         if (postRewardStayUntil != 0L && now >= postRewardStayUntil) {
@@ -221,7 +221,7 @@ class ChestAccessibilityService : AccessibilityService() {
             if (!clickAccessibleDismissButton()) performGlobalAction(GLOBAL_ACTION_BACK)
             chestFlowFinished = true
             modalDismissedThisLive = true
-            postRewardStayUntil = now + 5_000L
+            postRewardStayUntil = now + 30_000L
             lastActionAt = now
             return
         }
