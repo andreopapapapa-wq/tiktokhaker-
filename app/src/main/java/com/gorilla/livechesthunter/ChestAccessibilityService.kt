@@ -344,7 +344,7 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun accessibilityTextContains(terms: List<String>): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = findTikTokRoot() ?: return false
         return nodeTreeContains(root, terms, 0)
     }
 
@@ -365,7 +365,7 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun clickAccessibleOpenButton(): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = findTikTokRoot() ?: return false
         return clickOpenNode(root, 0)
     }
 
@@ -472,8 +472,8 @@ class ChestAccessibilityService : AccessibilityService() {
         val now = System.currentTimeMillis()
         if (now - lastAnyTapAt < globalTapCooldownMs) return
         lastAnyTapAt = now
-        val px = x.coerceIn(1, w - 2).toFloat()
-        val py = y.coerceIn(1, h - 2).toFloat()
+        val px = (x + frameOffsetX).coerceIn(1, resources.displayMetrics.widthPixels - 2).toFloat()
+        val py = (y + frameOffsetY).coerceIn(1, resources.displayMetrics.heightPixels - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
