@@ -193,9 +193,15 @@ class ChestAccessibilityService : AccessibilityService() {
             chestFlowFinished = true
         }
 
-        // After claiming and dismissing the chest, remain on this LIVE for thirty
-        // more seconds before moving to the next stream.
-        if (postRewardStayUntil > now) return
+        // Stay on this LIVE after a reward, but if another chest badge appears,
+        // start a fresh chest cycle here instead of swiping to another stream.
+        if (postRewardStayUntil > now) {
+            if (badgeVisible) {
+                resetChestCycleOnCurrentLive()
+            } else {
+                return
+            }
+        }
         if (postRewardStayUntil != 0L && now >= postRewardStayUntil) {
             postRewardStayUntil = 0L
         }
@@ -525,6 +531,25 @@ class ChestAccessibilityService : AccessibilityService() {
             }
         }, null)
         lastActionAt = System.currentTimeMillis()
+    }
+
+    private fun resetChestCycleOnCurrentLive() {
+        // Preserve liveEnteredAt: this is another chest on the same stream.
+        postRewardStayUntil = 0L
+        lastChestSeenAt = 0L
+        lastBadgeTapAt = 0L
+        firstModalSeenAt = 0L
+        lastModalSeenAt = 0L
+        lastOpenTapAt = 0L
+        badgeTapAttempts = 0
+        openTapAttempts = 0
+        modalTapUsed = false
+        modalBackAttempts = 0
+        lastBackAt = 0L
+        chestDetectedThisLive = false
+        modalSeenThisLive = false
+        chestFlowFinished = false
+        modalDismissedThisLive = false
     }
 
     private fun resetLiveState() {
