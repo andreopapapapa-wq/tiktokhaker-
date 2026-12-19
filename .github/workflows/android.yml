@@ -1,8 +1,12 @@
 name: Build Android APK
+
 on:
   workflow_dispatch:
   push:
     branches: [ main, master ]
+
+permissions:
+  contents: read
 
 jobs:
   build:
@@ -20,9 +24,9 @@ jobs:
         with:
           gradle-version: '8.11.1'
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-      - name: Install Android 36 SDK
-        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
+        uses: android-actions/setup-android@v4
+      - name: Install Android SDK packages
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools"
       - name: Build debug APK
         run: gradle --no-daemon assembleDebug
       - name: Upload APK
@@ -30,3 +34,5 @@ jobs:
         with:
           name: live-chest-hunter-debug
           path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
