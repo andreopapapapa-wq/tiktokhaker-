@@ -5,7 +5,6 @@ import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
-import android.view.View
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -30,7 +29,7 @@ class MainActivity : Activity() {
     private fun buildUi() {
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(24, 28, 24, 24)
+            setPadding(22, 24, 22, 24)
             setBackgroundColor(0xFF101218.toInt())
         }
         val scroll = ScrollView(this)
@@ -40,33 +39,36 @@ class MainActivity : Activity() {
             textSize = 25f
             setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 12, 0, 8)
+            setPadding(0, 14, 0, 8)
         }
         val subtitle = TextView(this).apply {
-            text = "TikTok LIVE • автоматический поиск сундуков"
-            textSize = 14f
+            text = "Умный поиск сундуков в TikTok LIVE"
+            textSize = 15f
             setTextColor(0xFFB7BEC9.toInt())
             gravity = Gravity.CENTER
-            setPadding(0, 0, 0, 24)
+            setPadding(0, 0, 0, 22)
         }
         status = TextView(this).apply {
             textSize = 16f
             setTextColor(0xFF7CFFB2.toInt())
             gravity = Gravity.CENTER
-            setPadding(12, 18, 12, 18)
+            setPadding(14, 18, 14, 18)
             setBackgroundColor(0xFF202631.toInt())
         }
-        val enable = makeButton("1. Разрешить управление экраном") {
+        val enable = makeButton("①  ВКЛЮЧИТЬ РАЗРЕШЕНИЕ") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
         }
-        val start = makeButton("▶  ЗАПУСТИТЬ ФАРМ") {
+        val start = makeButton("▶  НАЧАТЬ ФАРМ") {
             if (!ChestAccessibilityService.isEnabled(this)) {
                 status.text = "Сначала включи LIVE Chest Hunter в специальных возможностях Android."
             } else {
-                prefs.edit().putBoolean(KEY_RUNNING, true).apply()
                 val launch = packageManager.getLaunchIntentForPackage(TIKTOK_PACKAGE)
-                if (launch != null) startActivity(launch)
-                else status.text = "TikTok не найден. Установи официальное приложение TikTok."
+                if (launch == null) {
+                    status.text = "TikTok не найден. Установи официальное приложение."
+                } else {
+                    prefs.edit().putBoolean(KEY_RUNNING, true).apply()
+                    startActivity(launch)
+                }
                 refreshStatus()
             }
         }
@@ -74,16 +76,33 @@ class MainActivity : Activity() {
             prefs.edit().putBoolean(KEY_RUNNING, false).apply()
             refreshStatus()
         }
+        val statsTitle = TextView(this).apply {
+            text = "СТАТИСТИКА СЕССИИ"
+            textSize = 17f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(4, 24, 4, 8)
+        }
         stats = TextView(this).apply {
             textSize = 15f
             setTextColor(0xFFE2E6ED.toInt())
-            setPadding(12, 24, 12, 12)
+            setPadding(14, 16, 14, 16)
+            setBackgroundColor(0xFF202631.toInt())
         }
-        val note = TextView(this).apply {
-            text = "Важно: для распознавания экран должен быть включён, TikTok должен оставаться на экране. Android не гарантирует захват экрана при выключенном дисплее. Первичная версия использует визуальные эвристики по двум присланным скриншотам; перед длительной работой проверь её на нескольких эфирах."
-            textSize = 13f
+        val reset = makeButton("СБРОСИТЬ СТАТИСТИКУ") {
+            prefs.edit().putInt(KEY_CLAIMS, 0).putInt(KEY_STREAMS, 0).apply()
+            refreshStatus()
+        }
+        val guide = TextView(this).apply {
+            text = "КАК ПОЛЬЗОВАТЬСЯ\n1. Открой разрешения и включи LIVE Chest Hunter.\n2. Вернись сюда и нажми «НАЧАТЬ ФАРМ».\n3. Не закрывай TikTok и держи экран включённым.\n4. Чтобы остановить поиск, вернись в приложение и нажми «ОСТАНОВИТЬ».\n\nПодсказка: отключи ограничение фоновой работы для приложения в настройках батареи телефона, если Android сам останавливает его."
+            textSize = 14f
+            setTextColor(0xFFB7BEC9.toInt())
+            setPadding(8, 22, 8, 12)
+        }
+        val disclaimer = TextView(this).apply {
+            text = "Счётчики показывают обнаружения и нажатия, а не гарантированное начисление монет. Награду проверяй в TikTok."
+            textSize = 12f
             setTextColor(0xFFFFD18A.toInt())
-            setPadding(12, 20, 12, 8)
+            setPadding(8, 12, 8, 8)
         }
         content.addView(title)
         content.addView(subtitle)
@@ -91,8 +110,11 @@ class MainActivity : Activity() {
         content.addView(enable, lp())
         content.addView(start, lp())
         content.addView(stop, lp())
+        content.addView(statsTitle)
         content.addView(stats)
-        content.addView(note)
+        content.addView(reset, lp())
+        content.addView(guide)
+        content.addView(disclaimer)
         scroll.addView(content)
         root.addView(scroll)
         setContentView(root)
@@ -108,14 +130,20 @@ class MainActivity : Activity() {
     private fun lp() = LinearLayout.LayoutParams(
         LinearLayout.LayoutParams.MATCH_PARENT,
         LinearLayout.LayoutParams.WRAP_CONTENT
-    ).apply { topMargin = 12 }
+    ).apply { topMargin = 10 }
 
     private fun refreshStatus() {
         val running = prefs.getBoolean(KEY_RUNNING, false)
-        status.text = if (running) "● АВТОМАТИЗАЦИЯ ВКЛЮЧЕНА" else "○ ОСТАНОВЛЕНО"
-        status.setTextColor(if (running) 0xFF7CFFB2.toInt() else 0xFFFFA0A0.toInt())
+        val serviceEnabled = ChestAccessibilityService.isEnabled(this)
+        status.text = when {
+            running && serviceEnabled -> "● ПОИСК ВКЛЮЧЁН"
+            running -> "⚠ НУЖНО ВКЛЮЧИТЬ РАЗРЕШЕНИЕ"
+            serviceEnabled -> "● ГОТОВО К ЗАПУСКУ"
+            else -> "○ СНАЧАЛА ВКЛЮЧИ РАЗРЕШЕНИЕ"
+        }
+        status.setTextColor(if (running && serviceEnabled) 0xFF7CFFB2.toInt() else 0xFFFFD18A.toInt())
         if (::stats.isInitialized) {
-            stats.text = "Нажатий на доступные сундуки: ${prefs.getInt(KEY_CLAIMS, 0)}\nОткрытий значка сундука: ${prefs.getInt(KEY_STREAMS, 0)}\n\nСчётчики локальные и не подтверждают фактическое начисление монет."
+            stats.text = "Найдено сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}\nПопыток открыть: ${prefs.getInt(KEY_STREAMS, 0)}"
         }
     }
 
