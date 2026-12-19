@@ -125,7 +125,10 @@ class ChestAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(loopRunnable)
             handler.postDelayed(loopRunnable, delay)
         } else {
-            loopActive = false
+            // Keep the service watcher alive after Stop as well. A later Start
+            // tap must resume scanning even if TikTok emits no new event.
+            handler.removeCallbacks(loopRunnable)
+            handler.postDelayed(loopRunnable, 1000L)
         }
     }
 
