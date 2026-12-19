@@ -43,6 +43,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private var chestDetectedThisLive = false
     private var modalSeenThisLive = false
     private var chestFlowFinished = false
+    private var modalDismissedThisLive = false
 
     private val liveDwellMs = 60_000L
     private val badgeRetryMs = 12_000L
@@ -141,9 +142,12 @@ class ChestAccessibilityService : AccessibilityService() {
             return
         }
 
-        // If a modal closed, let the reward/result animation finish before leaving.
-        if (modalSeenThisLive && now - lastModalSeenAt < modalSettleMs) return
-        if (modalSeenThisLive && now - lastModalSeenAt >= modalSettleMs) {
+        // A chest dialog that disappears is considered handled/dismissed.
+        // Never tap its badge again on this LIVE: that would reopen a dialog the
+        // user intentionally minimized or closed.
+        if (modalSeenThisLive && !modalDismissedThisLive) {
+            if (now - lastModalSeenAt < 1_800L) return
+            modalDismissedThisLive = true
             chestFlowFinished = true
         }
 
@@ -152,7 +156,7 @@ class ChestAccessibilityService : AccessibilityService() {
             lastChestSeenAt = now
 
             // A badge tap that did not open the dialog gets one measured retry.
-            if (!modalSeenThisLive && badgeTapAttempts < 2 &&
+            if (!modalSeenThisLive && !modalDismissedThisLive && !chestFlowFinished && badgeTapAttempts < 2 &&
                 (lastBadgeTapAt == 0L || now - lastBadgeTapAt >= badgeRetryMs)) {
                 tap(
                     (bitmap.width * 0.082f).toInt(),
@@ -167,7 +171,7 @@ class ChestAccessibilityService : AccessibilityService() {
             }
 
             // Do not get stuck on a badge that is not actionable.
-            if (!modalSeenThisLive && now - lastBadgeTapAt < badgeGiveUpMs) return
+            if (!modalSeenThisLive && !modalDismissedThisLive && now - lastBadgeTapAt < badgeGiveUpMs) return
         }
 
         val dwellComplete = now - liveEnteredAt >= liveDwellMs
@@ -190,12 +194,9 @@ class ChestAccessibilityService : AccessibilityService() {
         lastModalSeenAt = now
         if (firstModalSeenAt == 0L) firstModalSeenAt = now
 
-        // Wait for TikTok's visible 5-second countdown and opening animation to finish.
-        if (now - firstModalSeenAt < 7_000L) return
-
-        // Prefer a real accessible button when TikTok exposes one; use pixel detection as fallback.
-        // One tap per modal. Never hammer a countdown: wait for the UI to change
-        // or for the modal to close before considering another interaction.
+        // Smart decision: semantic accessibility text is the strongest signal.
+        // As soon as TikTok exposes an enabled, non-countdown "Open/Claim" action,
+        // tap it once. Do not wait an arbitrary seven seconds.
         if (!modalTapUsed && now - lastAnyTapAt >= globalTapCooldownMs) {
             val clickedSemanticButton = clickAccessibleOpenButton()
             if (clickedSemanticButton) {
@@ -207,15 +208,19 @@ class ChestAccessibilityService : AccessibilityService() {
                 return
             }
 
-            val visualButton = findActiveOpenButton(bitmap)
-            if (visualButton != null) {
-                tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
-                modalTapUsed = true
-                openTapAttempts = 1
-                lastOpenTapAt = now
-                lastAnyTapAt = now
-                lastActionAt = now
-                return
+            // Pixel fallback is less reliable, so only use it after the known
+            // countdown/animation window has had time to finish.
+            if (now - firstModalSeenAt >= 7_000L) {
+                val visualButton = findActiveOpenButton(bitmap)
+                if (visualButton != null) {
+                    tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
+                    modalTapUsed = true
+                    openTapAttempts = 1
+                    lastOpenTapAt = now
+                    lastAnyTapAt = now
+                    lastActionAt = now
+                    return
+                }
             }
         }
 
@@ -413,6 +418,7 @@ class ChestAccessibilityService : AccessibilityService() {
         chestDetectedThisLive = false
         modalSeenThisLive = false
         chestFlowFinished = false
+        modalDismissedThisLive = false
     }
 
     companion object {
