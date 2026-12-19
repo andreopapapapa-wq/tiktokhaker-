@@ -168,7 +168,8 @@ class ChestAccessibilityService : AccessibilityService() {
         if (now - lastActionAt < actionCooldownMs) return
 
         val modalVisible = looksLikeChestModal(bitmap)
-        val badgeVisible = hasChestBadge(bitmap)
+        val badgePosition = findChestBadge(bitmap)
+        val badgeVisible = badgePosition != null
         val semanticChestVisible = accessibilityTextContains(
             listOf("chest", "treasure", "сундук", "сокров")
         )
@@ -207,8 +208,8 @@ class ChestAccessibilityService : AccessibilityService() {
             if (!modalSeenThisLive && !modalDismissedThisLive && !chestFlowFinished && badgeTapAttempts < 2 &&
                 (lastBadgeTapAt == 0L || now - lastBadgeTapAt >= badgeRetryMs)) {
                 tap(
-                    (bitmap.width * 0.082f).toInt(),
-                    (bitmap.height * 0.158f).toInt(),
+                    badgePosition!!.first,
+                    badgePosition.second,
                     bitmap.width,
                     bitmap.height
                 )
@@ -443,29 +444,51 @@ class ChestAccessibilityService : AccessibilityService() {
         return Pair(w / 2, bestY)
     }
 
-    private fun hasChestBadge(b: Bitmap): Boolean {
+    private fun findChestBadge(b: Bitmap): Pair<Int, Int>? {
         val w = b.width
         val h = b.height
-        val x0 = (w * 0.025f).toInt()
-        val x1 = (w * 0.155f).toInt()
-        val y0 = (h * 0.125f).toInt()
-        val y1 = (h * 0.205f).toInt()
+        // Search the whole upper overlay band because event banners shift the badge.
+        val boxW = (w * 0.13f).toInt().coerceAtLeast(24)
+        val boxH = (h * 0.08f).toInt().coerceAtLeast(24)
         val hsv = FloatArray(3)
-        var red = 0
-        var gold = 0
-        var total = 0
-        val sx = max(1, (x1 - x0) / 48)
-        val sy = max(1, (y1 - y0) / 36)
-        for (y in y0 until y1 step sy) for (x in x0 until x1 step sx) {
-            Color.colorToHSV(b.getPixel(x, y), hsv)
-            total++
-            if (hsv[1] > 0.48f && hsv[2] > 0.48f &&
-                (hsv[0] in 330f..359f || hsv[0] in 0f..12f)) red++
-            if (hsv[1] > 0.35f && hsv[2] > 0.62f && hsv[0] in 30f..62f) gold++
+        var best: Pair<Int, Int>? = null
+        var bestScore = 0f
+        val stepX = (w * 0.025f).toInt().coerceAtLeast(4)
+        val stepY = (h * 0.02f).toInt().coerceAtLeast(4)
+        var x = (w * 0.01f).toInt()
+        while (x + boxW < w) {
+            var y = (h * 0.08f).toInt()
+            while (y + boxH < (h * 0.32f).toInt()) {
+                var red = 0
+                var gold = 0
+                var total = 0
+                val sx = (boxW / 32).coerceAtLeast(1)
+                val sy = (boxH / 24).coerceAtLeast(1)
+                var py = y
+                while (py < y + boxH) {
+                    var px = x
+                    while (px < x + boxW) {
+                        Color.colorToHSV(b.getPixel(px, py), hsv)
+                        total++
+                        if (hsv[1] > 0.48f && hsv[2] > 0.48f &&
+                            (hsv[0] in 330f..359f || hsv[0] in 0f..12f)) red++
+                        if (hsv[1] > 0.35f && hsv[2] > 0.62f &&
+                            hsv[0] in 30f..62f) gold++
+                        px += sx
+                    }
+                    py += sy
+                }
+                val rr = red.toFloat() / total
+                val gr = gold.toFloat() / total
+                if (rr > 0.075f && gr > 0.06f && rr + gr > bestScore) {
+                    bestScore = rr + gr
+                    best = Pair(x + boxW / 2, y + boxH / 2)
+                }
+                y += stepY
+            }
+            x += stepX
         }
-        return total > 0 &&
-            red.toFloat() / total > 0.075f &&
-            gold.toFloat() / total > 0.06f
+        return best
     }
 
     private fun tap(x: Int, y: Int, w: Int, h: Int) {
