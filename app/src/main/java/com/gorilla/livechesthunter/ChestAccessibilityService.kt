@@ -18,8 +18,8 @@ import java.util.concurrent.Executor
 import kotlin.math.max
 
 /**
- * Visible-screen automation only. It observes each LIVE for at least 60 seconds,
- * tracks the chest interaction as a state machine, and re-checks after every action.
+ * Visible-screen automation only. It uses adaptive screenshot polling: a normal
+ * scan interval when idle and a faster interval around visible chest UI.
  */
 class ChestAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
@@ -27,6 +27,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private var loopActive = false
     private var screenshotInFlight = false
     private var lastAnyTapAt = 0L
+    private var nextScanDelayMs = 450L
 
     private var liveEnteredAt = 0L
     private var lastActionAt = 0L
@@ -117,7 +118,7 @@ class ChestAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun scheduleNext(delay: Long = 700) {
+    private fun scheduleNext(delay: Long = nextScanDelayMs) {
         if (prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
             handler.removeCallbacks(loopRunnable)
             handler.postDelayed(loopRunnable, delay)
@@ -136,6 +137,10 @@ class ChestAccessibilityService : AccessibilityService() {
         val semanticChestVisible = accessibilityTextContains(
             listOf("chest", "treasure", "сундук", "сокров")
         )
+        // Poll quickly only while chest-related UI is present. 180 ms is an
+        // aggressive ~5.5 FPS screenshot cadence without attempting impossible
+        // 2 ms polling that would overload the device and screenshot pipeline.
+        nextScanDelayMs = if (modalVisible || badgeVisible || semanticChestVisible) 180L else 450L
 
         if (modalVisible) {
             markChestDetected()
