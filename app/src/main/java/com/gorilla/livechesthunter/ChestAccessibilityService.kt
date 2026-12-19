@@ -7,6 +7,7 @@ import android.accessibilityservice.GestureDescription
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Path
+import android.graphics.Rect
 import android.hardware.HardwareBuffer
 import android.os.Build
 import android.os.Handler
@@ -28,6 +29,9 @@ class ChestAccessibilityService : AccessibilityService() {
     private var screenshotInFlight = false
     private var lastAnyTapAt = 0L
     private var nextScanDelayMs = 450L
+    private var frameOffsetX = 0
+    private var frameOffsetY = 0
+    private var activeTikTokBounds = Rect()
 
     private var liveEnteredAt = 0L
     private var lastActionAt = 0L
@@ -87,7 +91,10 @@ class ChestAccessibilityService : AccessibilityService() {
                 handler.postDelayed(this, 1000L)
                 return
             }
-            if (rootInActiveWindow?.packageName?.toString() != MainActivity.TIKTOK_PACKAGE) {
+            val tikTokWindow = findTikTokWindow()
+            if (tikTokWindow == null) {
+                // Keep scanning while TikTok is visible in a floating or split-screen window,
+                // even when another app (for example YouTube) has keyboard focus.
                 handler.postDelayed(this, 1800)
                 return
             }
@@ -108,7 +115,19 @@ class ChestAccessibilityService : AccessibilityService() {
                         buffer.close()
                     }
                     if (bitmap != null) {
-                        try { processFrame(bitmap) } finally { bitmap.recycle() }
+                        try {
+                            val bounds = Rect()
+                            tikTokWindow.getBoundsInScreen(bounds)
+                            val left = bounds.left.coerceIn(0, bitmap.width - 1)
+                            val top = bounds.top.coerceIn(0, bitmap.height - 1)
+                            val right = bounds.right.coerceIn(left + 1, bitmap.width)
+                            val bottom = bounds.bottom.coerceIn(top + 1, bitmap.height)
+                            activeTikTokBounds = Rect(left, top, right, bottom)
+                            frameOffsetX = left
+                            frameOffsetY = top
+                            val frame = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+                            try { processFrame(frame) } finally { frame.recycle() }
+                        } finally { bitmap.recycle() }
                     }
                     scheduleNext()
                 }
@@ -131,6 +150,16 @@ class ChestAccessibilityService : AccessibilityService() {
             handler.removeCallbacks(loopRunnable)
             handler.postDelayed(loopRunnable, 1000L)
         }
+    }
+
+    private fun findTikTokWindow(): android.view.accessibility.AccessibilityWindowInfo? {
+        return windows.firstOrNull { window ->
+            window.root?.packageName?.toString() == MainActivity.TIKTOK_PACKAGE
+        }
+    }
+
+    private fun findTikTokRoot(): AccessibilityNodeInfo? {
+        return findTikTokWindow()?.root
     }
 
     private fun processFrame(bitmap: Bitmap) {
@@ -273,7 +302,7 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun clickAccessibleDismissButton(): Boolean {
-        val root = rootInActiveWindow ?: return false
+        val root = findTikTokRoot() ?: return false
         return clickDismissNode(root, 0)
     }
 
@@ -297,8 +326,8 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun tapImmediately(x: Int, y: Int, w: Int, h: Int) {
-        val px = x.coerceIn(1, w - 2).toFloat()
-        val py = y.coerceIn(1, h - 2).toFloat()
+        val px = (x + frameOffsetX).coerceIn(1, resources.displayMetrics.widthPixels - 2).toFloat()
+        val py = (y + frameOffsetY).coerceIn(1, resources.displayMetrics.heightPixels - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 65))
@@ -454,10 +483,11 @@ class ChestAccessibilityService : AccessibilityService() {
 
     private fun swipeToNextLive() {
         val dm = resources.displayMetrics
-        val x = dm.widthPixels * 0.5f
+        val bounds = activeTikTokBounds
+        val x = bounds.left + bounds.width() * 0.5f
         val path = Path().apply {
-            moveTo(x, dm.heightPixels * 0.82f)
-            lineTo(x, dm.heightPixels * 0.24f)
+            moveTo(x, bounds.top + bounds.height() * 0.82f)
+            lineTo(x, bounds.top + bounds.height() * 0.24f)
         }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 500))
