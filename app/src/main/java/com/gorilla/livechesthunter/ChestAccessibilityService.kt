@@ -208,10 +208,18 @@ class ChestAccessibilityService : AccessibilityService() {
         lastModalSeenAt = now
         if (firstModalSeenAt == 0L) firstModalSeenAt = now
 
-        // Smart decision: semantic accessibility text is the strongest signal.
-        // As soon as TikTok exposes an enabled, non-countdown "Open/Claim" action,
-        // tap it once. Do not wait an arbitrary seven seconds.
-        if (!modalTapUsed && now - lastAnyTapAt >= globalTapCooldownMs) {
+        // Dismiss the chest overlay after the reward animation has finished.
+        if (modalTapUsed && now - lastOpenTapAt >= modalSettleMs) {
+            if (!clickAccessibleDismissButton()) performGlobalAction(GLOBAL_ACTION_BACK)
+            chestFlowFinished = true
+            modalDismissedThisLive = true
+            lastActionAt = now
+            return
+        }
+
+        // Do not apply the badge's six-second anti-repeat cooldown to Open/Claim.
+        // Attempt the action on the first frame where TikTok exposes it as ready.
+        if (!modalTapUsed) {
             val clickedSemanticButton = clickAccessibleOpenButton()
             if (clickedSemanticButton) {
                 modalTapUsed = true
@@ -224,21 +232,17 @@ class ChestAccessibilityService : AccessibilityService() {
                 return
             }
 
-            // Pixel fallback is less reliable, so only use it after the known
-            // countdown/animation window has had time to finish.
-            if (now - firstModalSeenAt >= 7_000L) {
-                val visualButton = findActiveOpenButton(bitmap)
-                if (visualButton != null) {
-                    tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
-                    modalTapUsed = true
-                    openTapAttempts = 1
-                    prefs.edit().putInt(MainActivity.KEY_STREAMS,
-                        prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
-                    lastOpenTapAt = now
-                    lastAnyTapAt = now
-                    lastActionAt = now
-                    return
-                }
+            // Visual fallback also has no artificial seven-second waiting period.
+            val visualButton = findActiveOpenButton(bitmap)
+            if (visualButton != null) {
+                tapImmediately(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
+                modalTapUsed = true
+                openTapAttempts = 1
+                prefs.edit().putInt(MainActivity.KEY_STREAMS,
+                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
+                lastOpenTapAt = now
+                lastActionAt = now
+                return
             }
         }
 
@@ -257,6 +261,41 @@ class ChestAccessibilityService : AccessibilityService() {
                 swipeToNextLive()
             }
         }
+    }
+
+    private fun clickAccessibleDismissButton(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return clickDismissNode(root, 0)
+    }
+
+    private fun clickDismissNode(node: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 12) return false
+        val label = (node.text?.toString().orEmpty() + " " +
+            node.contentDescription?.toString().orEmpty()).lowercase()
+        val isDismiss = listOf("close", "done", "got it", "закрыть", "готово", "понятно")
+            .any { label.contains(it) }
+        if (isDismiss && node.isEnabled) {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            val parent = node.parent
+            if (parent != null && parent.isClickable &&
+                parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (clickDismissNode(child, depth + 1)) return true
+        }
+        return false
+    }
+
+    private fun tapImmediately(x: Int, y: Int, w: Int, h: Int) {
+        val px = x.coerceIn(1, w - 2).toFloat()
+        val py = y.coerceIn(1, h - 2).toFloat()
+        val path = Path().apply { moveTo(px, py) }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 65))
+            .build()
+        dispatchGesture(gesture, null, null)
+        lastAnyTapAt = System.currentTimeMillis()
     }
 
     private fun markChestDetected() {
