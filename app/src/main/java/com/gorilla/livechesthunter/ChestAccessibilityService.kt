@@ -81,7 +81,9 @@ class ChestAccessibilityService : AccessibilityService() {
     private val loopRunnable = object : Runnable {
         override fun run() {
             if (!prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
-                loopActive = false
+                // Keep a lightweight watcher alive: the user can enable farming
+                // from MainActivity without generating a new accessibility event.
+                handler.postDelayed(this, 1000L)
                 return
             }
             if (rootInActiveWindow?.packageName?.toString() != MainActivity.TIKTOK_PACKAGE) {
