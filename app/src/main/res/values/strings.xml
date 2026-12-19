@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_description">Detects the visible TikTok LIVE treasure chest and taps its available Open button.</string>
+</resources>
