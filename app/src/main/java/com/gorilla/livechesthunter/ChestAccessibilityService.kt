@@ -45,13 +45,13 @@ class ChestAccessibilityService : AccessibilityService() {
     private var chestFlowFinished = false
     private var modalDismissedThisLive = false
 
-    private val liveDwellMs = 45_000L
-    private val badgeRetryMs = 12_000L
-    private val badgeGiveUpMs = 40_000L
+    private val liveDwellMs = 25_000L
+    private val badgeRetryMs = 8_000L
+    private val badgeGiveUpMs = 25_000L
     private val modalMaxWaitMs = 150_000L
     private val modalSettleMs = 8_000L
-    private val actionCooldownMs = 2_000L
-    private val globalTapCooldownMs = 10_000L
+    private val actionCooldownMs = 1_200L
+    private val globalTapCooldownMs = 6_000L
     private val executor = Executor { command -> handler.post(command) }
 
     override fun onServiceConnected() {
@@ -117,7 +117,7 @@ class ChestAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun scheduleNext(delay: Long = 1100) {
+    private fun scheduleNext(delay: Long = 700) {
         if (prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
             handler.removeCallbacks(loopRunnable)
             handler.postDelayed(loopRunnable, delay)
@@ -179,8 +179,9 @@ class ChestAccessibilityService : AccessibilityService() {
 
         val dwellComplete = now - liveEnteredAt >= liveDwellMs
         val chestStillInProgress = chestDetectedThisLive &&
+            !modalSeenThisLive &&
             !chestFlowFinished &&
-            (lastChestSeenAt == 0L || now - lastChestSeenAt < badgeGiveUpMs)
+            (lastBadgeTapAt == 0L || now - lastBadgeTapAt < badgeGiveUpMs)
         val modalStillInProgress = modalSeenThisLive &&
             !chestFlowFinished &&
             now - lastModalSeenAt < modalMaxWaitMs
