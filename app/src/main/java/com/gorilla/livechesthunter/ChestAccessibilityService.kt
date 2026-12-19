@@ -25,6 +25,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE) }
     private var loopActive = false
+    private var screenshotInFlight = false
+    private var lastAnyTapAt = 0L
 
     private var liveEnteredAt = 0L
     private var lastActionAt = 0L
@@ -35,6 +37,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private var lastOpenTapAt = 0L
     private var badgeTapAttempts = 0
     private var openTapAttempts = 0
+    private var modalTapUsed = false
     private var modalBackAttempts = 0
     private var lastBackAt = 0L
     private var chestDetectedThisLive = false
@@ -47,6 +50,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private val modalMaxWaitMs = 150_000L
     private val modalSettleMs = 8_000L
     private val actionCooldownMs = 2_000L
+    private val globalTapCooldownMs = 10_000L
     private val executor = Executor { command -> handler.post(command) }
 
     override fun onServiceConnected() {
@@ -86,8 +90,11 @@ class ChestAccessibilityService : AccessibilityService() {
                 handler.postDelayed(this, 3000)
                 return
             }
+            if (screenshotInFlight) return
+            screenshotInFlight = true
             takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
+                    screenshotInFlight = false
                     val buffer: HardwareBuffer = screenshot.hardwareBuffer
                     val bitmap = try {
                         Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
@@ -102,6 +109,7 @@ class ChestAccessibilityService : AccessibilityService() {
                 }
 
                 override fun onFailure(errorCode: Int) {
+                    screenshotInFlight = false
                     scheduleNext(2500)
                 }
             })
@@ -110,6 +118,7 @@ class ChestAccessibilityService : AccessibilityService() {
 
     private fun scheduleNext(delay: Long = 1100) {
         if (prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
+            handler.removeCallbacks(loopRunnable)
             handler.postDelayed(loopRunnable, delay)
         } else {
             loopActive = false
@@ -127,7 +136,7 @@ class ChestAccessibilityService : AccessibilityService() {
             listOf("chest", "treasure", "сундук", "сокров")
         )
 
-        if (modalVisible || (semanticChestVisible && chestDetectedThisLive)) {
+        if (modalVisible) {
             handleChestModal(bitmap, now)
             return
         }
@@ -138,7 +147,7 @@ class ChestAccessibilityService : AccessibilityService() {
             chestFlowFinished = true
         }
 
-        if (badgeVisible || semanticChestVisible) {
+        if (badgeVisible) {
             chestDetectedThisLive = true
             lastChestSeenAt = now
 
@@ -182,11 +191,15 @@ class ChestAccessibilityService : AccessibilityService() {
         if (firstModalSeenAt == 0L) firstModalSeenAt = now
 
         // Prefer a real accessible button when TikTok exposes one; use pixel detection as fallback.
-        if (openTapAttempts < 3 && now - lastOpenTapAt >= 12_000L) {
+        // One tap per modal. Never hammer a countdown: wait for the UI to change
+        // or for the modal to close before considering another interaction.
+        if (!modalTapUsed && now - lastAnyTapAt >= globalTapCooldownMs) {
             val clickedSemanticButton = clickAccessibleOpenButton()
             if (clickedSemanticButton) {
-                openTapAttempts++
+                modalTapUsed = true
+                openTapAttempts = 1
                 lastOpenTapAt = now
+                lastAnyTapAt = now
                 lastActionAt = now
                 return
             }
@@ -194,8 +207,10 @@ class ChestAccessibilityService : AccessibilityService() {
             val visualButton = findActiveOpenButton(bitmap)
             if (visualButton != null) {
                 tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
-                openTapAttempts++
+                modalTapUsed = true
+                openTapAttempts = 1
                 lastOpenTapAt = now
+                lastAnyTapAt = now
                 lastActionAt = now
                 return
             }
@@ -250,7 +265,10 @@ class ChestAccessibilityService : AccessibilityService() {
             node.contentDescription?.toString().orEmpty()).lowercase()
         val isOpenAction = listOf("open", "claim", "collect", "открыть", "забрать", "получить")
             .any { label.contains(it) }
-        if (isOpenAction && node.isEnabled) {
+        val looksLikeCountdown = Regex("""\\d""").containsMatchIn(label) ||
+            listOf(" in ", "через", "секунд", "seconds", "loading", "ожидан")
+                .any { label.contains(it) }
+        if (isOpenAction && !looksLikeCountdown && node.isEnabled) {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             val parent = node.parent
             if (parent != null && parent.isClickable &&
@@ -341,6 +359,9 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun tap(x: Int, y: Int, w: Int, h: Int) {
+        val now = System.currentTimeMillis()
+        if (now - lastAnyTapAt < globalTapCooldownMs) return
+        lastAnyTapAt = now
         val px = x.coerceIn(1, w - 2).toFloat()
         val py = y.coerceIn(1, h - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
@@ -383,6 +404,7 @@ class ChestAccessibilityService : AccessibilityService() {
         lastOpenTapAt = 0L
         badgeTapAttempts = 0
         openTapAttempts = 0
+        modalTapUsed = false
         modalBackAttempts = 0
         lastBackAt = 0L
         chestDetectedThisLive = false
