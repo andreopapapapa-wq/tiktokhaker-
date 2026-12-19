@@ -56,7 +56,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private val badgeGiveUpMs = 10_000L
     private val modalMaxWaitMs = 150_000L
     private val modalSettleMs = 4_000L
-    private val actionCooldownMs = 1_200L
+    private val actionCooldownMs = 120L
     private val globalTapCooldownMs = 6_000L
     private val executor = Executor { command -> handler.post(command) }
 
