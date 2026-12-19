@@ -13,31 +13,39 @@ import android.os.Handler
 import android.os.Looper
 import android.view.Display
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.Executor
 import kotlin.math.max
 
 /**
- * Visible-screen automation only. Each LIVE gets at least 60 seconds of observation.
- * A detected chest/modal keeps the service on that LIVE while it waits and re-checks.
+ * Visible-screen automation only. It observes each LIVE for at least 60 seconds,
+ * tracks the chest interaction as a state machine, and re-checks after every action.
  */
 class ChestAccessibilityService : AccessibilityService() {
     private val handler = Handler(Looper.getMainLooper())
     private val prefs by lazy { getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE) }
     private var loopActive = false
-    private var lastActionAt = 0L
+
     private var liveEnteredAt = 0L
+    private var lastActionAt = 0L
     private var lastChestSeenAt = 0L
-    private var lastChestTapAt = 0L
+    private var lastBadgeTapAt = 0L
+    private var firstModalSeenAt = 0L
     private var lastModalSeenAt = 0L
     private var lastOpenTapAt = 0L
-    private var modalOpenTapCount = 0
-    private var chestBadgeTapped = false
-    private val executor = Executor { command -> handler.post(command) }
+    private var badgeTapAttempts = 0
+    private var openTapAttempts = 0
+    private var chestDetectedThisLive = false
+    private var modalSeenThisLive = false
+    private var chestFlowFinished = false
 
     private val liveDwellMs = 60_000L
-    private val chestGraceMs = 18_000L
-    private val modalWaitMs = 90_000L
+    private val badgeRetryMs = 12_000L
+    private val badgeGiveUpMs = 40_000L
+    private val modalMaxWaitMs = 150_000L
+    private val modalSettleMs = 8_000L
     private val actionCooldownMs = 2_000L
+    private val executor = Executor { command -> handler.post(command) }
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -113,56 +121,133 @@ class ChestAccessibilityService : AccessibilityService() {
 
         val modalVisible = looksLikeChestModal(bitmap)
         val badgeVisible = hasChestBadge(bitmap)
+        val semanticChestVisible = accessibilityTextContains(
+            listOf("chest", "treasure", "сундук", "сокров")
+        )
 
-        // A modal means the chest flow is still active. Never swipe while it is on screen.
-        if (modalVisible) {
-            lastModalSeenAt = now
-            lastChestSeenAt = now
-            val openButton = findActiveOpenButton(bitmap)
-            if (openButton != null && now - lastOpenTapAt >= 8_000L && modalOpenTapCount < 2) {
-                tap(openButton.first, openButton.second, bitmap.width, bitmap.height)
-                lastOpenTapAt = now
-                lastActionAt = now
-                modalOpenTapCount++
-                prefs.edit().putInt(
-                    MainActivity.KEY_CLAIMS,
-                    prefs.getInt(MainActivity.KEY_CLAIMS, 0) + 1
-                ).apply()
-            }
-            // Give countdowns, opening animations and delayed UI responses time to finish.
+        if (modalVisible || (semanticChestVisible && chestDetectedThisLive)) {
+            handleChestModal(bitmap, now)
             return
         }
 
-        // If a modal was just closed, allow its animation/result panel to settle.
-        if (lastModalSeenAt > 0L && now - lastModalSeenAt < 5_000L) return
+        // If a modal closed, let the reward/result animation finish before leaving.
+        if (modalSeenThisLive && now - lastModalSeenAt < modalSettleMs) return
+        if (modalSeenThisLive && now - lastModalSeenAt >= modalSettleMs) {
+            chestFlowFinished = true
+        }
 
-        if (badgeVisible) {
+        if (badgeVisible || semanticChestVisible) {
+            chestDetectedThisLive = true
             lastChestSeenAt = now
-            if (!chestBadgeTapped || now - lastChestTapAt > 25_000L) {
+
+            // A badge tap that did not open the dialog gets one measured retry.
+            if (!modalSeenThisLive && badgeTapAttempts < 2 &&
+                (lastBadgeTapAt == 0L || now - lastBadgeTapAt >= badgeRetryMs)) {
                 tap(
                     (bitmap.width * 0.082f).toInt(),
                     (bitmap.height * 0.158f).toInt(),
                     bitmap.width,
                     bitmap.height
                 )
-                lastChestTapAt = now
+                badgeTapAttempts++
+                lastBadgeTapAt = now
                 lastActionAt = now
-                chestBadgeTapped = true
-                prefs.edit().putInt(
-                    MainActivity.KEY_STREAMS,
-                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1
-                ).apply()
+                return
             }
-            return
+
+            // Do not get stuck on a badge that is not actionable.
+            if (!modalSeenThisLive && now - lastBadgeTapAt < badgeGiveUpMs) return
         }
 
-        // Do not skip a LIVE just because the chest icon has not appeared yet.
         val dwellComplete = now - liveEnteredAt >= liveDwellMs
-        val chestRecentlySeen = lastChestSeenAt > 0L && now - lastChestSeenAt < chestGraceMs
-        val modalRecentlySeen = lastModalSeenAt > 0L && now - lastModalSeenAt < modalWaitMs
-        if (dwellComplete && !chestRecentlySeen && !modalRecentlySeen) {
+        val chestStillInProgress = chestDetectedThisLive &&
+            !chestFlowFinished &&
+            (lastChestSeenAt == 0L || now - lastChestSeenAt < badgeGiveUpMs)
+        val modalStillInProgress = modalSeenThisLive &&
+            !chestFlowFinished &&
+            now - lastModalSeenAt < modalMaxWaitMs
+
+        if (dwellComplete && !chestStillInProgress && !modalStillInProgress) {
             swipeToNextLive()
         }
+    }
+
+    private fun handleChestModal(bitmap: Bitmap, now: Long) {
+        chestDetectedThisLive = true
+        modalSeenThisLive = true
+        lastChestSeenAt = now
+        lastModalSeenAt = now
+        if (firstModalSeenAt == 0L) firstModalSeenAt = now
+
+        // Prefer a real accessible button when TikTok exposes one; use pixel detection as fallback.
+        if (openTapAttempts < 3 && now - lastOpenTapAt >= 12_000L) {
+            val clickedSemanticButton = clickAccessibleOpenButton()
+            if (clickedSemanticButton) {
+                openTapAttempts++
+                lastOpenTapAt = now
+                lastActionAt = now
+                return
+            }
+
+            val visualButton = findActiveOpenButton(bitmap)
+            if (visualButton != null) {
+                tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
+                openTapAttempts++
+                lastOpenTapAt = now
+                lastActionAt = now
+                return
+            }
+        }
+
+        // A slow countdown or animation is normal. Keep observing for up to 150 seconds.
+        if (now - firstModalSeenAt >= modalMaxWaitMs) {
+            chestFlowFinished = true
+        }
+    }
+
+    private fun accessibilityTextContains(terms: List<String>): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return nodeTreeContains(root, terms, 0)
+    }
+
+    private fun nodeTreeContains(
+        node: AccessibilityNodeInfo,
+        terms: List<String>,
+        depth: Int
+    ): Boolean {
+        if (depth > 12) return false
+        val text = (node.text?.toString().orEmpty() + " " +
+            node.contentDescription?.toString().orEmpty()).lowercase()
+        if (terms.any { text.contains(it) }) return true
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (nodeTreeContains(child, terms, depth + 1)) return true
+        }
+        return false
+    }
+
+    private fun clickAccessibleOpenButton(): Boolean {
+        val root = rootInActiveWindow ?: return false
+        return clickOpenNode(root, 0)
+    }
+
+    private fun clickOpenNode(node: AccessibilityNodeInfo, depth: Int): Boolean {
+        if (depth > 12) return false
+        val label = (node.text?.toString().orEmpty() + " " +
+            node.contentDescription?.toString().orEmpty()).lowercase()
+        val isOpenAction = listOf("open", "claim", "collect", "открыть", "забрать", "получить")
+            .any { label.contains(it) }
+        if (isOpenAction && node.isEnabled) {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            val parent = node.parent
+            if (parent != null && parent.isClickable &&
+                parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        }
+        for (i in 0 until node.childCount) {
+            val child = node.getChild(i) ?: continue
+            if (clickOpenNode(child, depth + 1)) return true
+        }
+        return false
     }
 
     private fun looksLikeChestModal(b: Bitmap): Boolean {
@@ -262,16 +347,32 @@ class ChestAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 500))
             .build()
-        dispatchGesture(gesture, null, null)
+        dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                resetLiveState()
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                lastActionAt = System.currentTimeMillis()
+            }
+        }, null)
+        lastActionAt = System.currentTimeMillis()
+    }
+
+    private fun resetLiveState() {
         val now = System.currentTimeMillis()
-        lastActionAt = now
         liveEnteredAt = now
+        lastActionAt = now
         lastChestSeenAt = 0L
-        lastChestTapAt = 0L
+        lastBadgeTapAt = 0L
+        firstModalSeenAt = 0L
         lastModalSeenAt = 0L
         lastOpenTapAt = 0L
-        modalOpenTapCount = 0
-        chestBadgeTapped = false
+        badgeTapAttempts = 0
+        openTapAttempts = 0
+        chestDetectedThisLive = false
+        modalSeenThisLive = false
+        chestFlowFinished = false
     }
 
     companion object {
