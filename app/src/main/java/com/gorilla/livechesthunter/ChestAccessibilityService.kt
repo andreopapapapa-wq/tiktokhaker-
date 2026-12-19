@@ -35,6 +35,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private var lastOpenTapAt = 0L
     private var badgeTapAttempts = 0
     private var openTapAttempts = 0
+    private var modalBackAttempts = 0
+    private var lastBackAt = 0L
     private var chestDetectedThisLive = false
     private var modalSeenThisLive = false
     private var chestFlowFinished = false
@@ -199,9 +201,20 @@ class ChestAccessibilityService : AccessibilityService() {
             }
         }
 
-        // A slow countdown or animation is normal. Keep observing for up to 150 seconds.
+        // A slow countdown or animation is normal. After 150 seconds, try leaving
+        // the stalled dialog cleanly instead of waiting forever on the same overlay.
         if (now - firstModalSeenAt >= modalMaxWaitMs) {
-            chestFlowFinished = true
+            if (modalBackAttempts < 2 &&
+                (lastBackAt == 0L || now - lastBackAt >= 12_000L)) {
+                performGlobalAction(GLOBAL_ACTION_BACK)
+                modalBackAttempts++
+                lastBackAt = now
+                lastActionAt = now
+                return
+            }
+            if (modalBackAttempts >= 2 && now - lastBackAt >= 12_000L) {
+                swipeToNextLive()
+            }
         }
     }
 
@@ -370,6 +383,8 @@ class ChestAccessibilityService : AccessibilityService() {
         lastOpenTapAt = 0L
         badgeTapAttempts = 0
         openTapAttempts = 0
+        modalBackAttempts = 0
+        lastBackAt = 0L
         chestDetectedThisLive = false
         modalSeenThisLive = false
         chestFlowFinished = false
