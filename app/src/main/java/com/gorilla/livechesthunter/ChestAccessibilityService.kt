@@ -190,6 +190,9 @@ class ChestAccessibilityService : AccessibilityService() {
         lastModalSeenAt = now
         if (firstModalSeenAt == 0L) firstModalSeenAt = now
 
+        // Wait for TikTok's visible 5-second countdown and opening animation to finish.
+        if (now - firstModalSeenAt < 7_000L) return
+
         // Prefer a real accessible button when TikTok exposes one; use pixel detection as fallback.
         // One tap per modal. Never hammer a countdown: wait for the UI to change
         // or for the modal to close before considering another interaction.
