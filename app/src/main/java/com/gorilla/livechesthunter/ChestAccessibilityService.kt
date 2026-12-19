@@ -45,7 +45,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private var chestFlowFinished = false
     private var modalDismissedThisLive = false
 
-    private val liveDwellMs = 60_000L
+    private val liveDwellMs = 45_000L
     private val badgeRetryMs = 12_000L
     private val badgeGiveUpMs = 40_000L
     private val modalMaxWaitMs = 150_000L
@@ -138,6 +138,7 @@ class ChestAccessibilityService : AccessibilityService() {
         )
 
         if (modalVisible) {
+            markChestDetected()
             handleChestModal(bitmap, now)
             return
         }
@@ -152,7 +153,7 @@ class ChestAccessibilityService : AccessibilityService() {
         }
 
         if (badgeVisible) {
-            chestDetectedThisLive = true
+            markChestDetected()
             lastChestSeenAt = now
 
             // A badge tap that did not open the dialog gets one measured retry.
@@ -165,6 +166,8 @@ class ChestAccessibilityService : AccessibilityService() {
                     bitmap.height
                 )
                 badgeTapAttempts++
+                prefs.edit().putInt(MainActivity.KEY_STREAMS,
+                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
                 lastBadgeTapAt = now
                 lastActionAt = now
                 return
@@ -202,6 +205,8 @@ class ChestAccessibilityService : AccessibilityService() {
             if (clickedSemanticButton) {
                 modalTapUsed = true
                 openTapAttempts = 1
+                prefs.edit().putInt(MainActivity.KEY_STREAMS,
+                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
                 lastOpenTapAt = now
                 lastAnyTapAt = now
                 lastActionAt = now
@@ -216,6 +221,8 @@ class ChestAccessibilityService : AccessibilityService() {
                     tap(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
                     modalTapUsed = true
                     openTapAttempts = 1
+                    prefs.edit().putInt(MainActivity.KEY_STREAMS,
+                        prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
                     lastOpenTapAt = now
                     lastAnyTapAt = now
                     lastActionAt = now
@@ -239,6 +246,13 @@ class ChestAccessibilityService : AccessibilityService() {
                 swipeToNextLive()
             }
         }
+    }
+
+    private fun markChestDetected() {
+        if (chestDetectedThisLive) return
+        chestDetectedThisLive = true
+        prefs.edit().putInt(MainActivity.KEY_CLAIMS,
+            prefs.getInt(MainActivity.KEY_CLAIMS, 0) + 1).apply()
     }
 
     private fun accessibilityTextContains(terms: List<String>): Boolean {
