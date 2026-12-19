@@ -265,7 +265,7 @@ class ChestAccessibilityService : AccessibilityService() {
             node.contentDescription?.toString().orEmpty()).lowercase()
         val isOpenAction = listOf("open", "claim", "collect", "открыть", "забрать", "получить")
             .any { label.contains(it) }
-        val looksLikeCountdown = Regex("""\\d""").containsMatchIn(label) ||
+        val looksLikeCountdown = Regex("""\d""").containsMatchIn(label) ||
             listOf(" in ", "через", "секунд", "seconds", "loading", "ожидан")
                 .any { label.contains(it) }
         if (isOpenAction && !looksLikeCountdown && node.isEnabled) {
