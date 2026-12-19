@@ -27,6 +27,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private val prefs by lazy { getSharedPreferences(MainActivity.PREFS, MODE_PRIVATE) }
     private var loopActive = false
     private var screenshotInFlight = false
+    private var swipeInProgress = false
+    private var lastSwipeAt = 0L
     private var lastAnyTapAt = 0L
     private var nextScanDelayMs = 450L
     private var frameOffsetX = 0
@@ -57,7 +59,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private val modalMaxWaitMs = 150_000L
     private val modalSettleMs = 4_000L
     private val actionCooldownMs = 120L
-    private val globalTapCooldownMs = 6_000L
+    private val globalTapCooldownMs = 700L
+    private val swipeCooldownMs = 12_000L
     private val executor = Executor { command -> handler.post(command) }
 
     override fun onServiceConnected() {
@@ -165,6 +168,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private fun processFrame(bitmap: Bitmap) {
         val now = System.currentTimeMillis()
         if (liveEnteredAt == 0L) liveEnteredAt = now
+        if (swipeInProgress) return
         if (now - lastActionAt < actionCooldownMs) return
 
         val modalVisible = looksLikeChestModal(bitmap)
@@ -213,17 +217,17 @@ class ChestAccessibilityService : AccessibilityService() {
             // A badge tap that did not open the dialog gets one measured retry.
             if (!modalSeenThisLive && !modalDismissedThisLive && !chestFlowFinished && badgeTapAttempts < 2 &&
                 (lastBadgeTapAt == 0L || now - lastBadgeTapAt >= badgeRetryMs)) {
-                tap(
+                val tapAccepted = tap(
                     badgePosition!!.first,
                     badgePosition.second,
                     bitmap.width,
                     bitmap.height
                 )
-                badgeTapAttempts++
-                prefs.edit().putInt(MainActivity.KEY_STREAMS,
-                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
-                lastBadgeTapAt = now
-                lastActionAt = now
+                if (tapAccepted) {
+                    badgeTapAttempts++
+                    lastBadgeTapAt = now
+                    lastActionAt = now
+                }
                 return
             }
 
@@ -497,40 +501,48 @@ class ChestAccessibilityService : AccessibilityService() {
         return best
     }
 
-    private fun tap(x: Int, y: Int, w: Int, h: Int) {
+    private fun tap(x: Int, y: Int, w: Int, h: Int): Boolean {
         val now = System.currentTimeMillis()
-        if (now - lastAnyTapAt < globalTapCooldownMs) return
-        lastAnyTapAt = now
+        if (now - lastAnyTapAt < globalTapCooldownMs) return false
         val px = (x + frameOffsetX).coerceIn(1, resources.displayMetrics.widthPixels - 2).toFloat()
         val py = (y + frameOffsetY).coerceIn(1, resources.displayMetrics.heightPixels - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 100))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 75))
             .build()
-        dispatchGesture(gesture, null, null)
+        val accepted = dispatchGesture(gesture, null, null)
+        if (accepted) lastAnyTapAt = now
+        return accepted
     }
 
     private fun swipeToNextLive() {
-        val dm = resources.displayMetrics
+        val now = System.currentTimeMillis()
+        if (swipeInProgress || now - lastSwipeAt < swipeCooldownMs) return
         val bounds = activeTikTokBounds
+        if (bounds.width() < 100 || bounds.height() < 100) return
         val x = bounds.left + bounds.width() * 0.5f
         val path = Path().apply {
             moveTo(x, bounds.top + bounds.height() * 0.82f)
             lineTo(x, bounds.top + bounds.height() * 0.24f)
         }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 500))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 420))
             .build()
-        dispatchGesture(gesture, object : GestureResultCallback() {
+        swipeInProgress = true
+        lastSwipeAt = now
+        lastActionAt = now
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
             override fun onCompleted(gestureDescription: GestureDescription?) {
                 resetLiveState()
+                swipeInProgress = false
             }
 
             override fun onCancelled(gestureDescription: GestureDescription?) {
                 lastActionAt = System.currentTimeMillis()
+                swipeInProgress = false
             }
         }, null)
-        lastActionAt = System.currentTimeMillis()
+        if (!accepted) swipeInProgress = false
     }
 
     private fun resetChestCycleOnCurrentLive() {
@@ -554,6 +566,7 @@ class ChestAccessibilityService : AccessibilityService() {
 
     private fun resetLiveState() {
         val now = System.currentTimeMillis()
+        swipeInProgress = false
         liveEnteredAt = now
         lastActionAt = now
         lastChestSeenAt = 0L
