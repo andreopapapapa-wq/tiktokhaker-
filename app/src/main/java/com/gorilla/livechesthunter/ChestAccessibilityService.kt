@@ -284,13 +284,17 @@ class ChestAccessibilityService : AccessibilityService() {
             // Visual fallback also has no artificial seven-second waiting period.
             val visualButton = findActiveOpenButton(bitmap)
             if (visualButton != null) {
-                tapImmediately(visualButton.first, visualButton.second, bitmap.width, bitmap.height)
-                modalTapUsed = true
-                openTapAttempts = 1
-                prefs.edit().putInt(MainActivity.KEY_STREAMS,
-                    prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
-                lastOpenTapAt = now
-                lastActionAt = now
+                val tapAccepted = tapImmediately(
+                    visualButton.first, visualButton.second, bitmap.width, bitmap.height
+                )
+                if (tapAccepted) {
+                    modalTapUsed = true
+                    openTapAttempts = 1
+                    prefs.edit().putInt(MainActivity.KEY_STREAMS,
+                        prefs.getInt(MainActivity.KEY_STREAMS, 0) + 1).apply()
+                    lastOpenTapAt = now
+                    lastActionAt = now
+                }
                 return
             }
         }
@@ -336,15 +340,18 @@ class ChestAccessibilityService : AccessibilityService() {
         return false
     }
 
-    private fun tapImmediately(x: Int, y: Int, w: Int, h: Int) {
+    private fun tapImmediately(x: Int, y: Int, w: Int, h: Int): Boolean {
+        val now = System.currentTimeMillis()
+        if (now - lastAnyTapAt < globalTapCooldownMs) return false
         val px = (x + frameOffsetX).coerceIn(1, resources.displayMetrics.widthPixels - 2).toFloat()
         val py = (y + frameOffsetY).coerceIn(1, resources.displayMetrics.heightPixels - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 65))
             .build()
-        dispatchGesture(gesture, null, null)
-        lastAnyTapAt = System.currentTimeMillis()
+        val accepted = dispatchGesture(gesture, null, null)
+        if (accepted) lastAnyTapAt = now
+        return accepted
     }
 
     private fun markChestDetected() {
