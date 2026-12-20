@@ -497,7 +497,7 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun findActiveOpenButton(b: Bitmap): Pair<Int, Int>? {
-        val detection = ChestVisionEngine.detectReadyButton(b)
+        val detection = ChestVisionEngine.detectReadyButton(b, framePixels)
         if (detection != null) {
             android.util.Log.i(
                 "ChestVision",
