@@ -34,6 +34,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private var frameOffsetX = 0
     private var frameOffsetY = 0
     private var activeTikTokBounds = Rect()
+    // Reuse one pixel buffer per frame to avoid thousands of JNI getPixel calls.
+    private var framePixels = IntArray(0)
 
     private var liveEnteredAt = 0L
     private var lastActionAt = 0L
@@ -166,6 +168,9 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun processFrame(bitmap: Bitmap) {
+        val pixelCount = bitmap.width * bitmap.height
+        if (framePixels.size != pixelCount) framePixels = IntArray(pixelCount)
+        bitmap.getPixels(framePixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
         val now = System.currentTimeMillis()
         if (liveEnteredAt == 0L) liveEnteredAt = now
         if (swipeInProgress) return
@@ -442,7 +447,7 @@ class ChestAccessibilityService : AccessibilityService() {
         val stepY = max(1, (y1 - y0) / 70)
         val hsv = FloatArray(3)
         for (y in y0 until y1 step stepY) for (x in x0 until x1 step stepX) {
-            Color.colorToHSV(b.getPixel(x, y), hsv)
+            Color.colorToHSV(framePixels[y * w + x], hsv)
             total++
             if (hsv[1] > 0.48f && hsv[2] > 0.55f &&
                 (hsv[0] in 330f..359f || hsv[0] in 0f..12f)) pink++
@@ -496,7 +501,7 @@ class ChestAccessibilityService : AccessibilityService() {
                 while (py < y + boxH) {
                     var px = x
                     while (px < x + boxW) {
-                        Color.colorToHSV(b.getPixel(px, py), hsv)
+                        Color.colorToHSV(framePixels[py * w + px], hsv)
                         total++
                         if (hsv[1] > 0.48f && hsv[2] > 0.48f &&
                             (hsv[0] in 330f..359f || hsv[0] in 0f..12f)) red++
