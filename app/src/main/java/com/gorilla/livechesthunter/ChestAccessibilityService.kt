@@ -16,6 +16,7 @@ import android.view.Display
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityNodeInfo
 import java.util.concurrent.Executor
+import java.util.concurrent.Executors
 import kotlin.math.max
 
 /**
@@ -64,6 +65,8 @@ class ChestAccessibilityService : AccessibilityService() {
     private val globalTapCooldownMs = 700L
     private val swipeCooldownMs = 12_000L
     private val executor = Executor { command -> handler.post(command) }
+    // Pixel-heavy recognition stays off the main thread; accessibility actions return to main.
+    private val visionExecutor = Executors.newSingleThreadExecutor()
 
     override fun onServiceConnected() {
         super.onServiceConnected()
@@ -79,6 +82,7 @@ class ChestAccessibilityService : AccessibilityService() {
     override fun onDestroy() {
         loopActive = false
         handler.removeCallbacksAndMessages(null)
+        visionExecutor.shutdownNow()
         super.onDestroy()
     }
 
@@ -111,7 +115,6 @@ class ChestAccessibilityService : AccessibilityService() {
             screenshotInFlight = true
             takeScreenshot(Display.DEFAULT_DISPLAY, executor, object : TakeScreenshotCallback {
                 override fun onSuccess(screenshot: ScreenshotResult) {
-                    screenshotInFlight = false
                     val buffer: HardwareBuffer = screenshot.hardwareBuffer
                     val bitmap = try {
                         Bitmap.wrapHardwareBuffer(buffer, screenshot.colorSpace)
@@ -119,22 +122,42 @@ class ChestAccessibilityService : AccessibilityService() {
                     } finally {
                         buffer.close()
                     }
-                    if (bitmap != null) {
-                        try {
-                            val bounds = Rect()
-                            tikTokWindow.getBoundsInScreen(bounds)
-                            val left = bounds.left.coerceIn(0, bitmap.width - 1)
-                            val top = bounds.top.coerceIn(0, bitmap.height - 1)
-                            val right = bounds.right.coerceIn(left + 1, bitmap.width)
-                            val bottom = bounds.bottom.coerceIn(top + 1, bitmap.height)
-                            activeTikTokBounds = Rect(left, top, right, bottom)
-                            frameOffsetX = left
-                            frameOffsetY = top
-                            val frame = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
-                            try { processFrame(frame) } finally { frame.recycle() }
-                        } finally { bitmap.recycle() }
+                    if (bitmap == null) {
+                        screenshotInFlight = false
+                        scheduleNext()
+                        return
                     }
-                    scheduleNext()
+                    val bounds = Rect()
+                    tikTokWindow.getBoundsInScreen(bounds)
+                    val left = bounds.left.coerceIn(0, bitmap.width - 1)
+                    val top = bounds.top.coerceIn(0, bitmap.height - 1)
+                    val right = bounds.right.coerceIn(left + 1, bitmap.width)
+                    val bottom = bounds.bottom.coerceIn(top + 1, bitmap.height)
+                    activeTikTokBounds = Rect(left, top, right, bottom)
+                    frameOffsetX = left
+                    frameOffsetY = top
+                    val frame = Bitmap.createBitmap(bitmap, left, top, right - left, bottom - top)
+                    // One frame at a time: analyze off-main, then act on the accessibility thread.
+                    visionExecutor.execute {
+                        val analysis = try {
+                            analyzeFrame(frame)
+                        } catch (error: Exception) {
+                            android.util.Log.e("ChestVision", "Frame analysis failed", error)
+                            null
+                        }
+                        handler.post {
+                            screenshotInFlight = false
+                            try {
+                                if (analysis != null && prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
+                                    processFrame(frame, analysis)
+                                }
+                            } finally {
+                                frame.recycle()
+                                bitmap.recycle()
+                                scheduleNext()
+                            }
+                        }
+                    }
                 }
 
                 override fun onFailure(errorCode: Int) {
@@ -167,17 +190,32 @@ class ChestAccessibilityService : AccessibilityService() {
         return findTikTokWindow()?.root
     }
 
-    private fun processFrame(bitmap: Bitmap) {
+    private data class FrameAnalysis(
+        val modalVisible: Boolean,
+        val badgePosition: Pair<Int, Int>?,
+        val visualButton: Pair<Int, Int>?
+    )
+
+    private fun analyzeFrame(bitmap: Bitmap): FrameAnalysis {
         val pixelCount = bitmap.width * bitmap.height
         if (framePixels.size != pixelCount) framePixels = IntArray(pixelCount)
         bitmap.getPixels(framePixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+        return FrameAnalysis(
+            modalVisible = looksLikeChestModal(bitmap),
+            badgePosition = findChestBadge(bitmap),
+            visualButton = findActiveOpenButton(bitmap)
+        )
+    }
+
+    private fun processFrame(bitmap: Bitmap, analysis: FrameAnalysis) {
         val now = System.currentTimeMillis()
         if (liveEnteredAt == 0L) liveEnteredAt = now
         if (swipeInProgress) return
         if (now - lastActionAt < actionCooldownMs) return
 
-        val modalVisible = looksLikeChestModal(bitmap)
-        val badgePosition = findChestBadge(bitmap)
+        val modalVisible = analysis.modalVisible
+        val badgePosition = analysis.badgePosition
+        val visualButton = analysis.visualButton
         val badgeVisible = badgePosition != null
         val semanticChestVisible = accessibilityTextContains(
             listOf("chest", "treasure", "сундук", "сокров")
@@ -189,7 +227,7 @@ class ChestAccessibilityService : AccessibilityService() {
 
         if (modalVisible) {
             markChestDetected()
-            handleChestModal(bitmap, now)
+            handleChestModal(bitmap, now, visualButton)
             return
         }
 
@@ -254,7 +292,7 @@ class ChestAccessibilityService : AccessibilityService() {
         }
     }
 
-    private fun handleChestModal(bitmap: Bitmap, now: Long) {
+    private fun handleChestModal(bitmap: Bitmap, now: Long, visualButton: Pair<Int, Int>?) {
         chestDetectedThisLive = true
         modalSeenThisLive = true
         lastChestSeenAt = now
@@ -287,7 +325,6 @@ class ChestAccessibilityService : AccessibilityService() {
             }
 
             // Visual fallback also has no artificial seven-second waiting period.
-            val visualButton = findActiveOpenButton(bitmap)
             if (visualButton != null) {
                 val tapAccepted = tapImmediately(
                     visualButton.first, visualButton.second, bitmap.width, bitmap.height
