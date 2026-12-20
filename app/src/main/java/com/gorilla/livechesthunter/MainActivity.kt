@@ -9,6 +9,8 @@ import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -18,6 +20,10 @@ class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
     private lateinit var status: TextView
     private lateinit var stats: TextView
+    private lateinit var coordinateStatus: TextView
+    private lateinit var badgeXInput: EditText
+    private lateinit var badgeYInput: EditText
+    private lateinit var manualCoordinates: CheckBox
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -58,6 +64,65 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             setPadding(14, 18, 14, 18)
             setBackgroundColor(0xFF202631.toInt())
+        }
+        val coordinatesTitle = TextView(this).apply {
+            text = "КООРДИНАТЫ СУНДУКА"
+            textSize = 17f
+            setTextColor(0xFFFFFFFF.toInt())
+            setPadding(4, 22, 4, 8)
+        }
+        coordinateStatus = TextView(this).apply {
+            text = "Последнее обнаружение: пока нет данных"
+            textSize = 14f
+            setTextColor(0xFFB7BEC9.toInt())
+            setPadding(12, 12, 12, 12)
+            setBackgroundColor(0xFF202631.toInt())
+        }
+        val coordinateRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            val fieldWidth = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            badgeXInput = EditText(this@MainActivity).apply {
+                hint = "X"
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setSingleLine(true)
+                setTextColor(0xFFFFFFFF.toInt())
+                setHintTextColor(0xFF8993A3.toInt())
+                setBackgroundColor(0xFF202631.toInt())
+            }
+            badgeYInput = EditText(this@MainActivity).apply {
+                hint = "Y"
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER
+                setSingleLine(true)
+                setTextColor(0xFFFFFFFF.toInt())
+                setHintTextColor(0xFF8993A3.toInt())
+                setBackgroundColor(0xFF202631.toInt())
+            }
+            addView(badgeXInput, fieldWidth)
+            addView(badgeYInput, fieldWidth)
+        }
+        manualCoordinates = CheckBox(this).apply {
+            text = "Использовать мои координаты для нажатия"
+            setTextColor(0xFFE2E6ED.toInt())
+            isChecked = prefs.getBoolean(KEY_USE_MANUAL_BADGE, false)
+        }
+        val saveCoordinates = makeButton("СОХРАНИТЬ КООРДИНАТЫ") {
+            val x = badgeXInput.text.toString().toIntOrNull()
+            val y = badgeYInput.text.toString().toIntOrNull()
+            if (x == null || y == null || x < 0 || y < 0) {
+                Toast.makeText(this, "Введи целые координаты X и Y", Toast.LENGTH_SHORT).show()
+            } else {
+                prefs.edit().putInt(KEY_BADGE_X, x).putInt(KEY_BADGE_Y, y)
+                    .putBoolean(KEY_USE_MANUAL_BADGE, manualCoordinates.isChecked).apply()
+                Toast.makeText(this, "Координаты сохранены", Toast.LENGTH_SHORT).show()
+            }
+        }
+        badgeXInput.setText(if (prefs.contains(KEY_BADGE_X)) prefs.getInt(KEY_BADGE_X, 0).toString() else "")
+        badgeYInput.setText(if (prefs.contains(KEY_BADGE_Y)) prefs.getInt(KEY_BADGE_Y, 0).toString() else "")
+        val coordinateHint = TextView(this).apply {
+            text = "X и Y — пиксели внутри окна TikTok, от его левого верхнего угла. Запусти поиск: приложение покажет координаты найденного значка. При ручном режиме детектор всё равно должен увидеть сундук — координаты задают только точку нажатия."
+            textSize = 12f
+            setTextColor(0xFFB7BEC9.toInt())
+            setPadding(8, 8, 8, 8)
         }
         val enable = makeButton("①  ВКЛЮЧИТЬ РАЗРЕШЕНИЕ") {
             startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -136,6 +201,12 @@ class MainActivity : Activity() {
         content.addView(title)
         content.addView(subtitle)
         content.addView(status)
+        content.addView(coordinatesTitle)
+        content.addView(coordinateStatus)
+        content.addView(coordinateRow, lp())
+        content.addView(manualCoordinates)
+        content.addView(saveCoordinates, lp())
+        content.addView(coordinateHint)
         content.addView(enable, lp())
         content.addView(start, lp())
         content.addView(stop, lp())
@@ -176,6 +247,12 @@ class MainActivity : Activity() {
         status.setTextColor(if (running && serviceEnabled) 0xFF7CFFB2.toInt() else 0xFFFFD18A.toInt())
         if (::stats.isInitialized) {
             stats.text = "Найдено сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}\nПопыток открыть: ${prefs.getInt(KEY_STREAMS, 0)}"
+        if (::coordinateStatus.isInitialized) {
+            val x = prefs.getInt(KEY_LAST_BADGE_X, -1)
+            val y = prefs.getInt(KEY_LAST_BADGE_Y, -1)
+            coordinateStatus.text = if (x >= 0 && y >= 0) "Последний найденный сундук: X=$x, Y=$y"
+                else "Последнее обнаружение: пока нет данных"
+        }
         }
     }
 
@@ -184,6 +261,11 @@ class MainActivity : Activity() {
         const val KEY_RUNNING = "running"
         const val KEY_CLAIMS = "claims"
         const val KEY_STREAMS = "streams"
+        const val KEY_BADGE_X = "badge_x"
+        const val KEY_BADGE_Y = "badge_y"
+        const val KEY_USE_MANUAL_BADGE = "use_manual_badge"
+        const val KEY_LAST_BADGE_X = "last_badge_x"
+        const val KEY_LAST_BADGE_Y = "last_badge_y"
         const val TIKTOK_PACKAGE = "com.zhiliaoapp.musically"
     }
 }
