@@ -524,8 +524,10 @@ class ChestAccessibilityService : AccessibilityService() {
         val hsv = FloatArray(3)
         var best: Pair<Int, Int>? = null
         var bestScore = 0f
-        val stepX = (w * 0.025f).toInt().coerceAtLeast(4)
-        val stepY = (h * 0.02f).toInt().coerceAtLeast(4)
+        // Coarse full-band sweep: fewer overlapping windows keep CPU use low on entry phones.
+        // The badge is still searched across the whole upper overlay band.
+        val stepX = (w * 0.035f).toInt().coerceAtLeast(8)
+        val stepY = (h * 0.03f).toInt().coerceAtLeast(8)
         var x = (w * 0.01f).toInt()
         while (x + boxW < w) {
             var y = (h * 0.08f).toInt()
@@ -533,8 +535,8 @@ class ChestAccessibilityService : AccessibilityService() {
                 var red = 0
                 var gold = 0
                 var total = 0
-                val sx = (boxW / 32).coerceAtLeast(1)
-                val sy = (boxH / 24).coerceAtLeast(1)
+                val sx = (boxW / 20).coerceAtLeast(2)
+                val sy = (boxH / 14).coerceAtLeast(2)
                 var py = y
                 while (py < y + boxH) {
                     var px = x
