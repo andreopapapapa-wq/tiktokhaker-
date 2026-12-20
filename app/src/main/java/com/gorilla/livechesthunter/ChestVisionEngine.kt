@@ -23,19 +23,22 @@ internal object ChestVisionEngine {
         val height: Int
     )
 
-    fun detectReadyButton(bitmap: Bitmap): Detection? {
+    fun detectReadyButton(bitmap: Bitmap, pixelBuffer: IntArray? = null): Detection? {
         val width = bitmap.width
         val height = bitmap.height
         if (width < 120 || height < 240) return null
 
+        // Reuse the service's frame buffer when available to avoid a second full-size copy.
+        val expectedPixels = width * height
+        val pixels = pixelBuffer?.takeIf { it.size == expectedPixels } ?: IntArray(expectedPixels)
+        if (pixelBuffer !== pixels) {
+            bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        }
         // Downsample into a compact binary mask to keep inference inexpensive.
         val sampleStep = max(3, min(width, height) / 320)
         val gridW = (width + sampleStep - 1) / sampleStep
         val gridH = (height + sampleStep - 1) / sampleStep
         val prefixStride = gridW + 1
-        // Bulk-copy pixels once; Bitmap.getPixel crosses the JNI boundary per sample.
-        val pixels = IntArray(width * height)
-        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         val prefix = IntArray((gridW + 1) * (gridH + 1))
         val hsv = FloatArray(3)
 
