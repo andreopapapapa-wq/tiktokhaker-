@@ -396,11 +396,30 @@ class ChestAccessibilityService : AccessibilityService() {
         val looksLikeCountdown = Regex("""\d""").containsMatchIn(label) ||
             listOf(" in ", "через", "секунд", "seconds", "loading", "ожидан")
                 .any { label.contains(it) }
-        if (isOpenAction && !looksLikeCountdown && node.isEnabled) {
+        val nodeBounds = Rect()
+        node.getBoundsInScreen(nodeBounds)
+        val window = activeTikTokBounds
+        val centerX = nodeBounds.centerX()
+        val centerY = nodeBounds.centerY()
+        val insideChestDialog = nodeBounds.width() > 0 && nodeBounds.height() > 0 &&
+            centerX in (window.left + window.width() * 0.12f).toInt()..
+                (window.left + window.width() * 0.88f).toInt() &&
+            centerY in (window.top + window.height() * 0.38f).toInt()..
+                (window.top + window.height() * 0.92f).toInt()
+        if (isOpenAction && !looksLikeCountdown && node.isEnabled && insideChestDialog) {
             if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             val parent = node.parent
-            if (parent != null && parent.isClickable &&
-                parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            if (parent != null && parent.isClickable) {
+                val parentBounds = Rect()
+                parent.getBoundsInScreen(parentBounds)
+                val parentInsideDialog = parentBounds.width() > 0 &&
+                    parentBounds.centerX() in (window.left + window.width() * 0.12f).toInt()..
+                        (window.left + window.width() * 0.88f).toInt() &&
+                    parentBounds.centerY() in (window.top + window.height() * 0.38f).toInt()..
+                        (window.top + window.height() * 0.92f).toInt()
+                if (parentInsideDialog &&
+                    parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            }
         }
         for (i in 0 until node.childCount) {
             val child = node.getChild(i) ?: continue
@@ -435,53 +454,22 @@ class ChestAccessibilityService : AccessibilityService() {
     }
 
     private fun findActiveOpenButton(b: Bitmap): Pair<Int, Int>? {
-        val w = b.width
-        val h = b.height
-        // TikTok's ready state in the earlier supplied screenshots was a vivid
-        // pink "Открыть" button; the waiting/countdown state was pale pink.
-        // Search the lower-middle dialog area, not just the last 16% of the screen.
-        val windowW = (w * 0.42f).toInt().coerceAtLeast(36)
-        val windowH = (h * 0.075f).toInt().coerceAtLeast(18)
-        val xMin = (w * 0.08f).toInt()
-        val xMax = (w * 0.92f).toInt()
-        val yMin = (h * 0.48f).toInt()
-        val yMax = (h * 0.92f).toInt()
-        val hsv = FloatArray(3)
-        val strideX = max(1, windowW / 42)
-        val strideY = max(1, windowH / 12)
-        val stepX = max(2, windowW / 5)
-        val stepY = max(2, windowH / 3)
-        var best: Pair<Int, Int>? = null
-        var bestRatio = 0f
-        var y = yMin
-        while (y + windowH <= yMax) {
-            var x = xMin
-            while (x + windowW <= xMax) {
-                var pink = 0
-                var total = 0
-                var py = y
-                while (py < y + windowH) {
-                    var px = x
-                    while (px < x + windowW) {
-                        Color.colorToHSV(b.getPixel(px, py), hsv)
-                        total++
-                        // Accept both vivid pink and red ready states; exclude pale countdown state.
-                        if (hsv[1] > 0.58f && hsv[2] > 0.62f &&
-                            (hsv[0] in 326f..359f || hsv[0] in 0f..18f)) pink++
-                        px += strideX
-                    }
-                    py += strideY
-                }
-                val ratio = if (total == 0) 0f else pink.toFloat() / total
-                if (ratio > bestRatio) {
-                    bestRatio = ratio
-                    best = Pair(x + windowW / 2, y + windowH / 2)
-                }
-                x += stepX
-            }
-            y += stepY
+        val detection = ChestVisionEngine.detectReadyButton(b)
+        if (detection != null) {
+            android.util.Log.i(
+                "ChestVision",
+                "Ready-button candidate confidence=${"%.2f".format(detection.confidence)} " +
+                    "color=${"%.2f".format(detection.colorRatio)} " +
+                    "box=${detection.width}x${detection.height} at ${detection.centerX},${detection.centerY}"
+            )
+            prefs.edit()
+                .putFloat("last_vision_confidence", detection.confidence)
+                .putString("last_vision_candidate", "${detection.centerX},${detection.centerY}")
+                .apply()
+            return Pair(detection.centerX, detection.centerY)
         }
-        return if (bestRatio >= 0.34f) best else null
+        prefs.edit().putFloat("last_vision_confidence", 0f).apply()
+        return null
     }
 
     private fun findChestBadge(b: Bitmap): Pair<Int, Int>? {
