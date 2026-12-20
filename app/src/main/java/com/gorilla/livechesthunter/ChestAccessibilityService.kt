@@ -458,9 +458,9 @@ class ChestAccessibilityService : AccessibilityService() {
                     while (px < x + windowW) {
                         Color.colorToHSV(b.getPixel(px, py), hsv)
                         total++
-                        // Bright saturated pink; excludes the pale waiting/timer button.
-                        if (hsv[1] > 0.62f && hsv[2] > 0.68f &&
-                            hsv[0] in 326f..359f) pink++
+                        // Accept both vivid pink and red ready states; exclude pale countdown state.
+                        if (hsv[1] > 0.58f && hsv[2] > 0.62f &&
+                            (hsv[0] in 326f..359f || hsv[0] in 0f..18f)) pink++
                         px += strideX
                     }
                     py += strideY
