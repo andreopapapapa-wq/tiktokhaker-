@@ -248,9 +248,9 @@ class MainActivity : Activity() {
         if (::stats.isInitialized) {
             val visionConfidence = (prefs.getFloat("last_vision_confidence", 0f) * 100).toInt()
             val visionCandidate = prefs.getString("last_vision_candidate", null)
-            stats.text = "Найдено сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}\\n" +
-                "Попыток открыть: ${prefs.getInt(KEY_STREAMS, 0)}\\n" +
-                "Зрение: ${if (visionConfidence > 0) "$visionConfidence% уверенности" else "ожидает сундук"}\\n" +
+            stats.text = "Найдено сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}\n" +
+                "Попыток открыть: ${prefs.getInt(KEY_STREAMS, 0)}\n" +
+                "Зрение: ${if (visionConfidence > 0) "$visionConfidence% уверенности" else "ожидает сундук"}\n" +
                 "Кандидат кнопки: ${visionCandidate ?: "пока не найден"}"
         if (::coordinateStatus.isInitialized) {
             val x = prefs.getInt(KEY_LAST_BADGE_X, -1)
