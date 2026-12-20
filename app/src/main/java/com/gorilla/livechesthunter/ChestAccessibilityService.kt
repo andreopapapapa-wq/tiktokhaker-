@@ -430,28 +430,51 @@ class ChestAccessibilityService : AccessibilityService() {
     private fun findActiveOpenButton(b: Bitmap): Pair<Int, Int>? {
         val w = b.width
         val h = b.height
-        val x0 = (w * 0.04f).toInt()
-        val x1 = (w * 0.96f).toInt()
-        val y0 = (h * 0.84f).toInt()
-        val y1 = (h * 0.98f).toInt()
+        // TikTok's ready state in the earlier supplied screenshots was a vivid
+        // pink "Открыть" button; the waiting/countdown state was pale pink.
+        // Search the lower-middle dialog area, not just the last 16% of the screen.
+        val windowW = (w * 0.42f).toInt().coerceAtLeast(36)
+        val windowH = (h * 0.075f).toInt().coerceAtLeast(18)
+        val xMin = (w * 0.08f).toInt()
+        val xMax = (w * 0.92f).toInt()
+        val yMin = (h * 0.48f).toInt()
+        val yMax = (h * 0.92f).toInt()
         val hsv = FloatArray(3)
-        var bestY = -1
-        var bestCount = 0
-        val stride = max(1, w / 240)
-        for (y in y0 until y1 step max(1, h / 420)) {
-            var count = 0
-            for (x in x0 until x1 step stride) {
-                Color.colorToHSV(b.getPixel(x, y), hsv)
-                if (hsv[1] > 0.68f && hsv[2] > 0.72f && hsv[0] in 332f..358f) count++
+        val strideX = max(1, windowW / 42)
+        val strideY = max(1, windowH / 12)
+        val stepX = max(2, windowW / 5)
+        val stepY = max(2, windowH / 3)
+        var best: Pair<Int, Int>? = null
+        var bestRatio = 0f
+        var y = yMin
+        while (y + windowH <= yMax) {
+            var x = xMin
+            while (x + windowW <= xMax) {
+                var pink = 0
+                var total = 0
+                var py = y
+                while (py < y + windowH) {
+                    var px = x
+                    while (px < x + windowW) {
+                        Color.colorToHSV(b.getPixel(px, py), hsv)
+                        total++
+                        // Bright saturated pink; excludes the pale waiting/timer button.
+                        if (hsv[1] > 0.62f && hsv[2] > 0.68f &&
+                            hsv[0] in 326f..359f) pink++
+                        px += strideX
+                    }
+                    py += strideY
+                }
+                val ratio = if (total == 0) 0f else pink.toFloat() / total
+                if (ratio > bestRatio) {
+                    bestRatio = ratio
+                    best = Pair(x + windowW / 2, y + windowH / 2)
+                }
+                x += stepX
             }
-            if (count > bestCount) {
-                bestCount = count
-                bestY = y
-            }
+            y += stepY
         }
-        val sampled = ((x1 - x0) / stride).coerceAtLeast(1)
-        if (bestY < 0 || bestCount.toFloat() / sampled < 0.58f) return null
-        return Pair(w / 2, bestY)
+        return if (bestRatio >= 0.34f) best else null
     }
 
     private fun findChestBadge(b: Bitmap): Pair<Int, Int>? {
