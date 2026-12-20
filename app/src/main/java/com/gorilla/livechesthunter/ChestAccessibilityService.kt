@@ -30,7 +30,7 @@ class ChestAccessibilityService : AccessibilityService() {
     private var swipeInProgress = false
     private var lastSwipeAt = 0L
     private var lastAnyTapAt = 0L
-    private var nextScanDelayMs = 450L
+    private var nextScanDelayMs = 220L
     private var frameOffsetX = 0
     private var frameOffsetY = 0
     private var activeTikTokBounds = Rect()
@@ -53,13 +53,13 @@ class ChestAccessibilityService : AccessibilityService() {
     private var modalDismissedThisLive = false
     private var postRewardStayUntil = 0L
 
-    private val liveDwellMs = 10_000L
-    private val badgeRetryMs = 8_000L
-    private val badgeGiveUpMs = 10_000L
+    private val liveDwellMs = 5_000L
+    private val badgeRetryMs = 700L
+    private val badgeGiveUpMs = 3_000L
     private val modalMaxWaitMs = 150_000L
     private val modalSettleMs = 4_000L
-    private val actionCooldownMs = 120L
-    private val globalTapCooldownMs = 700L
+    private val actionCooldownMs = 50L
+    private val globalTapCooldownMs = 250L
     private val swipeCooldownMs = 12_000L
     private val executor = Executor { command -> handler.post(command) }
 
@@ -172,15 +172,27 @@ class ChestAccessibilityService : AccessibilityService() {
         if (now - lastActionAt < actionCooldownMs) return
 
         val modalVisible = looksLikeChestModal(bitmap)
-        val badgePosition = findChestBadge(bitmap)
-        val badgeVisible = badgePosition != null
+        val detectedBadgePosition = findChestBadge(bitmap)
+        val badgeVisible = detectedBadgePosition != null
+        if (detectedBadgePosition != null) {
+            prefs.edit()
+                .putInt(MainActivity.KEY_LAST_BADGE_X, detectedBadgePosition.first)
+                .putInt(MainActivity.KEY_LAST_BADGE_Y, detectedBadgePosition.second)
+                .apply()
+        }
+        val manualX = prefs.getInt(MainActivity.KEY_BADGE_X, -1)
+        val manualY = prefs.getInt(MainActivity.KEY_BADGE_Y, -1)
+        val manualPointValid = prefs.getBoolean(MainActivity.KEY_USE_MANUAL_BADGE, false) &&
+            detectedBadgePosition != null && manualX in 0 until bitmap.width &&
+            manualY in 0 until bitmap.height
+        val badgePosition = if (manualPointValid) Pair(manualX, manualY) else detectedBadgePosition
         val semanticChestVisible = accessibilityTextContains(
             listOf("chest", "treasure", "сундук", "сокров")
         )
         // Poll quickly only while chest-related UI is present. 180 ms is an
         // aggressive ~5.5 FPS screenshot cadence without attempting impossible
         // 2 ms polling that would overload the device and screenshot pipeline.
-        nextScanDelayMs = if (modalVisible || badgeVisible || semanticChestVisible) 180L else 450L
+        nextScanDelayMs = if (modalVisible || badgeVisible || semanticChestVisible) 120L else 220L
 
         if (modalVisible) {
             markChestDetected()
@@ -531,7 +543,7 @@ class ChestAccessibilityService : AccessibilityService() {
         val py = (y + frameOffsetY).coerceIn(1, resources.displayMetrics.heightPixels - 2).toFloat()
         val path = Path().apply { moveTo(px, py) }
         val gesture = GestureDescription.Builder()
-            .addStroke(GestureDescription.StrokeDescription(path, 0, 75))
+            .addStroke(GestureDescription.StrokeDescription(path, 0, 45))
             .build()
         val accepted = dispatchGesture(gesture, null, null)
         if (accepted) lastAnyTapAt = now
