@@ -2,6 +2,9 @@ package com.gorilla.livechesthunter
 
 import android.app.Activity
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.net.Uri
 import android.os.Bundle
 import android.provider.Settings
 import android.view.Gravity
@@ -9,6 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import android.widget.Toast
 
 class MainActivity : Activity() {
     private val prefs by lazy { getSharedPreferences(PREFS, MODE_PRIVATE) }
@@ -72,9 +76,34 @@ class MainActivity : Activity() {
                 refreshStatus()
             }
         }
-        val stop = makeButton("■  ОСТАНОВИТЬ") {
+        val stop = makeButton("■  ОСТАНОВИТЬ ФАРМ") {
             prefs.edit().putBoolean(KEY_RUNNING, false).apply()
             refreshStatus()
+        }
+        val openTikTok = makeButton("ОТКРЫТЬ TIKTOK") {
+            val launch = packageManager.getLaunchIntentForPackage(TIKTOK_PACKAGE)
+            if (launch != null) startActivity(launch)
+            else Toast.makeText(this, "TikTok не найден", Toast.LENGTH_SHORT).show()
+        }
+        val battery = makeButton("НАСТРОЙКИ БАТАРЕИ") {
+            val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                data = Uri.parse("package:$packageName")
+            }
+            startActivity(intent)
+        }
+        val copyDiagnostics = makeButton("СКОПИРОВАТЬ ДИАГНОСТИКУ") {
+            val report = buildString {
+                appendLine("LIVE CHEST HUNTER")
+                appendLine("Фарм: " + if (prefs.getBoolean(KEY_RUNNING, false)) "включён" else "выключен")
+                appendLine("Спец. возможности: " + if (ChestAccessibilityService.isEnabled(this@MainActivity)) "включены" else "выключены")
+                appendLine("TikTok установлен: " + (packageManager.getLaunchIntentForPackage(TIKTOK_PACKAGE) != null))
+                appendLine("Обнаружения сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}")
+                appendLine("Попытки открыть: ${prefs.getInt(KEY_STREAMS, 0)}")
+                appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
+            }
+            val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+            clipboard.setPrimaryClip(ClipData.newPlainText("Диагностика LIVE Chest Hunter", report))
+            Toast.makeText(this, "Диагностика скопирована", Toast.LENGTH_SHORT).show()
         }
         val statsTitle = TextView(this).apply {
             text = "СТАТИСТИКА СЕССИИ"
@@ -110,6 +139,9 @@ class MainActivity : Activity() {
         content.addView(enable, lp())
         content.addView(start, lp())
         content.addView(stop, lp())
+        content.addView(openTikTok, lp())
+        content.addView(battery, lp())
+        content.addView(copyDiagnostics, lp())
         content.addView(statsTitle)
         content.addView(stats)
         content.addView(reset, lp())
