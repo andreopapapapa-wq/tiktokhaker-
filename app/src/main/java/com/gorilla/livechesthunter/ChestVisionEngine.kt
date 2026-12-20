@@ -33,6 +33,9 @@ internal object ChestVisionEngine {
         val gridW = (width + sampleStep - 1) / sampleStep
         val gridH = (height + sampleStep - 1) / sampleStep
         val prefixStride = gridW + 1
+        // Bulk-copy pixels once; Bitmap.getPixel crosses the JNI boundary per sample.
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
         val prefix = IntArray((gridW + 1) * (gridH + 1))
         val hsv = FloatArray(3)
 
@@ -41,7 +44,7 @@ internal object ChestVisionEngine {
             val py = min(height - 1, gy * sampleStep + sampleStep / 2)
             for (gx in 0 until gridW) {
                 val px = min(width - 1, gx * sampleStep + sampleStep / 2)
-                Color.colorToHSV(bitmap.getPixel(px, py), hsv)
+                Color.colorToHSV(pixels[py * width + px], hsv)
                 val readyColor = hsv[1] >= 0.48f && hsv[2] >= 0.48f &&
                     (hsv[0] in 0f..24f || hsv[0] in 320f..360f)
                 if (readyColor) rowCount++
