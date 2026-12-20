@@ -396,7 +396,23 @@ class ChestAccessibilityService : AccessibilityService() {
         val gesture = GestureDescription.Builder()
             .addStroke(GestureDescription.StrokeDescription(path, 0, 65))
             .build()
-        val accepted = dispatchGesture(gesture, null, null)
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                android.util.Log.d("ChestVision", "Open-button gesture completed")
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                android.util.Log.w("ChestVision", "Open-button gesture cancelled; allowing a retry")
+                // A gesture can be accepted by Android and still be cancelled before completion.
+                handler.post {
+                    if (loopActive && modalTapUsed && !chestFlowFinished) {
+                        modalTapUsed = false
+                        lastOpenTapAt = 0L
+                        lastActionAt = System.currentTimeMillis()
+                    }
+                }
+            }
+        }, handler)
         if (accepted) lastAnyTapAt = now
         return accepted
     }
