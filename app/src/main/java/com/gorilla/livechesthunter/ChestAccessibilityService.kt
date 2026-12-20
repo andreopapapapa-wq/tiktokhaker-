@@ -194,10 +194,12 @@ class ChestAccessibilityService : AccessibilityService() {
     private data class FrameAnalysis(
         val modalVisible: Boolean,
         val badgePosition: Pair<Int, Int>?,
-        val visualButton: Pair<Int, Int>?
+        val visualButton: Pair<Int, Int>?,
+        val processingMs: Long
     )
 
     private fun analyzeFrame(bitmap: Bitmap): FrameAnalysis {
+        val startedAt = android.os.SystemClock.elapsedRealtime()
         val pixelCount = bitmap.width * bitmap.height
         if (framePixels.size != pixelCount) framePixels = IntArray(pixelCount)
         bitmap.getPixels(framePixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
@@ -205,7 +207,9 @@ class ChestAccessibilityService : AccessibilityService() {
         val badgePosition = findChestBadge(bitmap)
         // The expensive multi-scale button scan is only needed inside a detected dialog.
         val visualButton = if (modalVisible) findActiveOpenButton(bitmap) else null
-        return FrameAnalysis(modalVisible, badgePosition, visualButton)
+        val processingMs = android.os.SystemClock.elapsedRealtime() - startedAt
+        prefs.edit().putLong("last_vision_processing_ms", processingMs).apply()
+        return FrameAnalysis(modalVisible, badgePosition, visualButton, processingMs)
     }
 
     private fun processFrame(bitmap: Bitmap, analysis: FrameAnalysis) {
