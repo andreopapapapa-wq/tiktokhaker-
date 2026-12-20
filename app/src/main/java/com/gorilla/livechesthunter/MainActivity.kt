@@ -164,6 +164,7 @@ class MainActivity : Activity() {
                 appendLine("TikTok установлен: " + (packageManager.getLaunchIntentForPackage(TIKTOK_PACKAGE) != null))
                 appendLine("Обнаружения сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}")
                 appendLine("Попытки открыть: ${prefs.getInt(KEY_STREAMS, 0)}")
+                appendLine("Время анализа кадра: ${prefs.getLong("last_vision_processing_ms", 0L)} мс")
                 appendLine("Android: ${android.os.Build.VERSION.RELEASE} (API ${android.os.Build.VERSION.SDK_INT})")
             }
             val clipboard = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
@@ -251,7 +252,8 @@ class MainActivity : Activity() {
             stats.text = "Найдено сундуков: ${prefs.getInt(KEY_CLAIMS, 0)}\n" +
                 "Попыток открыть: ${prefs.getInt(KEY_STREAMS, 0)}\n" +
                 "Зрение: ${if (visionConfidence > 0) "$visionConfidence% уверенности" else "ожидает сундук"}\n" +
-                "Кандидат кнопки: ${visionCandidate ?: "пока не найден"}"
+                "Кандидат кнопки: ${visionCandidate ?: "пока не найден"}\n" +
+                "Сканирование кадра: ${prefs.getLong("last_vision_processing_ms", 0L)} мс"
         if (::coordinateStatus.isInitialized) {
             val x = prefs.getInt(KEY_LAST_BADGE_X, -1)
             val y = prefs.getInt(KEY_LAST_BADGE_Y, -1)
