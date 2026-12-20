@@ -148,7 +148,8 @@ class ChestAccessibilityService : AccessibilityService() {
                         handler.post {
                             screenshotInFlight = false
                             try {
-                                if (analysis != null && prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
+                                if (loopActive && analysis != null &&
+                                    prefs.getBoolean(MainActivity.KEY_RUNNING, false)) {
                                     processFrame(frame, analysis)
                                 }
                             } finally {
@@ -200,11 +201,11 @@ class ChestAccessibilityService : AccessibilityService() {
         val pixelCount = bitmap.width * bitmap.height
         if (framePixels.size != pixelCount) framePixels = IntArray(pixelCount)
         bitmap.getPixels(framePixels, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
-        return FrameAnalysis(
-            modalVisible = looksLikeChestModal(bitmap),
-            badgePosition = findChestBadge(bitmap),
-            visualButton = findActiveOpenButton(bitmap)
-        )
+        val modalVisible = looksLikeChestModal(bitmap)
+        val badgePosition = findChestBadge(bitmap)
+        // The expensive multi-scale button scan is only needed inside a detected dialog.
+        val visualButton = if (modalVisible) findActiveOpenButton(bitmap) else null
+        return FrameAnalysis(modalVisible, badgePosition, visualButton)
     }
 
     private fun processFrame(bitmap: Bitmap, analysis: FrameAnalysis) {
